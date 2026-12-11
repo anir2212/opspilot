@@ -2,7 +2,7 @@
 name = "opspilot"
 version = "0.1.0"
 description = "Local-first incident copilot with verifiable evidence and human-approved actions"
-readme = "PACKAGE_README.md"
+readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "fastapi>=0.115,<1",
