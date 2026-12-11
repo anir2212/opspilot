@@ -1,6 +1,6 @@
 # OpsPilot incident console
 
-The React + TypeScript console reads the local OpsPilot API. Run the Compose API first, then `npm ci` and `npm run dev` here. Open `http://127.0.0.1:18117`. `npm run build` runs TypeScript checking and creates `dist/`.
+The React + TypeScript console reads the local OpsPilot API. Run the Compose API first, then `npm ci --cache /private/tmp/opspilot-npm-cache` and `npm run dev` here. Open `http://127.0.0.1:18117`. `npm run build` runs TypeScript checking and creates `dist/`.
 
 The page polls `/api/incidents` and `/api/pending-actions` every ten seconds. Selecting an incident loads its timeline and checkpointed agent state. Follow-up questions use the same thread ID. The approval token is held only in React memory and cleared after a decision; leaving it blank prevents approval. Backend authorization remains necessary even if a browser hides a button.
 
