@@ -45,6 +45,10 @@ jobs:
             sleep 2
           done
           docker compose ps
+          # The health wait can only fail because a service never became ready, so
+          # print why. Without this the job reported a crash-looping stack as a bare
+          # curl timeout and the actual startup error was never visible.
+          docker compose logs --no-color --timestamps --tail=80
           exit 1
       - run: make seed ingest
       - run: OPSPILOT_INTEGRATION=1 uv run pytest -q tests/integration
