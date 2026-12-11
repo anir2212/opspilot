@@ -1,6 +1,3 @@
-UV_CACHE_DIR ?= /private/tmp/opspilot-uv-cache
-export UV_CACHE_DIR
-
 .PHONY: install test lint typecheck up down kind-up kind-down kind-smoke fault load demo seed ingest retrieval-eval anomaly-collect anomaly-baseline anomaly-eval web-install web-dev web-build mcp change-eval slack teams-dev eval
 
 install:
@@ -70,7 +67,7 @@ anomaly-eval:
 	uv run python eval/anomaly_eval.py
 
 web-install:
-	cd web && npm ci --cache /private/tmp/opspilot-npm-cache
+	cd web && npm ci
 
 web-dev:
 	cd web && npm run dev
