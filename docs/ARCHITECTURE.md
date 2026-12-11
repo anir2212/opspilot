@@ -48,7 +48,7 @@ An unavailable Loki URL produces an explicit `available: false` tool result. A m
 
 ## Deployment choices and limits
 
-Compose is the full local demo path because it fits the small laptop and supports direct fault/telemetry inspection. `charts/opspilot` is an isolated Kubernetes smoke deployment with a one-replica API and demo services, plus a PostgreSQL PVC. It does not include kube-prometheus-stack, Loki, Tempo, or the collector yet. The chart's default PostgreSQL secret value is **demo-only** and must be overridden with a real secret mechanism outside this environment. The CI workflow runs lint, type checking, unit tests, Compose integration, image builds, and kind smoke. GHCR publication is possible only through a manually dispatched workflow with `publish=true`; this local work made no push.
+Compose is the full local demo path because it fits the small laptop and supports direct fault/telemetry inspection. `charts/opspilot` is an isolated Kubernetes smoke deployment with a one-replica API and demo services, plus a PostgreSQL PVC. It does not include kube-prometheus-stack, Loki, Tempo, or the collector yet. The chart's default PostgreSQL secret value is **demo-only** and must be overridden with a real secret mechanism outside this environment. The CI workflow runs lint, type checking, unit tests, Compose integration, image builds, and kind smoke. GHCR publication is possible only through a manually dispatched workflow with `publish=true`; no image has been pushed.
 
 ## Production changes worth explaining in an interview
 

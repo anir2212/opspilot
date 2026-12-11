@@ -16,7 +16,7 @@ Change review `APPROVE` is **advice about policy evidence**, never a deployment 
 
 Compose maps all service ports to `127.0.0.1`. PostgreSQL credentials in `compose.yaml` are local demo credentials, not production secrets. `.env` and model caches are ignored by Git; `.env.example` has no keys. Gemini is disabled unless explicitly selected; when enabled, the synthetic alert, runbook, metric, log, incident and trace summaries sent to the model leave the laptop. Use no customer data in this demo, and review the account's quota and billing tier before a full hosted evaluation. The API key is sent in an HTTP header, never a URL or logged output. Slack Bolt verifies signed inbound Slack events; the Teams SDK validates inbound tokens except in explicit loopback-only playground mode. Neither bot has an approval-token route. Real channel delivery remains unverified. Never paste live customer data into the synthetic fixture corpus.
 
-The Helm chart's default PostgreSQL password is also a disposable-demo value in `values.yaml`. Kubernetes `Secret` does not make a checked-in value private. Override it from a managed secret source before any nonlocal deployment. The chart exposes only ClusterIP services. GHCR push requires a manual workflow dispatch with `publish=true`; the local implementation made no external publication.
+The Helm chart's default PostgreSQL password is also a disposable-demo value in `values.yaml`. Kubernetes `Secret` does not make a checked-in value private. Override it from a managed secret source before any nonlocal deployment. The chart exposes only ClusterIP services. GHCR image publication requires a manual workflow dispatch with `publish=true`; no image has been published.
 
 ## Residual risks
 
