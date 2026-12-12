@@ -37,6 +37,17 @@ jobs:
         with:
           python-version: '3.12'
       - run: uv sync --locked --extra analysis --extra database --extra embeddings --extra agent --extra mcp --extra bots --extra telemetry --group dev
+      - name: Create the git-ignored bind-mount directories before Compose does
+        run: |
+          # .telemetry and .model-cache are git-ignored, so a fresh checkout has
+          # neither and Docker creates them root-owned. The collector image runs as
+          # UID 10001 and writes /var/log/otel/traces.json, so it cannot start:
+          # "open /var/log/otel/traces.json: permission denied". It then crash-loops
+          # unnoticed, because the health wait below only probes the API and Loki.
+          # Docker Desktop's file sharing hides this locally, which is why it only
+          # ever appears on a Linux runner.
+          mkdir -p .telemetry .model-cache
+          sudo chown 10001:10001 .telemetry
       - run: docker compose up -d --build
       - run: |
           for i in $(seq 1 90); do
@@ -45,7 +56,26 @@ jobs:
             sleep 2
           done
           docker compose ps
+          # The health wait can only fail because a service never became ready, so
+          # print why. Without this the job reported a crash-looping stack as a bare
+          # curl timeout and the actual startup error was never visible.
+          docker compose logs --no-color --timestamps --tail=80
           exit 1
+      - name: Fail if any service is crash-looping
+        run: |
+          # The wait above probes only the API and Loki, so a sidecar can restart
+          # forever without failing the job. That is exactly how the collector's
+          # permission error survived from 9 December: the job was red for a
+          # different reason and, once that was fixed, would have gone green with a
+          # dead collector. Any restarting container now fails the job, loudly.
+          restarting=$(docker compose ps --format '{{.Service}} {{.Status}}' | grep -i restarting || true)
+          if [ -n "$restarting" ]; then
+            echo "crash-looping services:"
+            echo "$restarting"
+            docker compose logs --no-color --timestamps --tail=120
+            exit 1
+          fi
+          echo "no service is restarting"
       - run: make seed ingest
       - run: OPSPILOT_INTEGRATION=1 uv run pytest -q tests/integration
       - if: always()

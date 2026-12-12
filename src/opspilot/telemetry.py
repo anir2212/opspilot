@@ -28,16 +28,30 @@ def configure_telemetry(app, service: str) -> None:
     global _configured
     if os.getenv("OPSPILOT_OTEL_ENABLED") != "1" or _configured:
         return
-    from opentelemetry import _logs, trace
-    from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-    from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-    from opentelemetry.sdk.resources import Resource
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    try:
+        from opentelemetry import _logs, trace
+        from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+        from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+        from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+        from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    except ImportError as exc:
+        # Telemetry is opt-in demo observability, but these names live under
+        # `opentelemetry.sdk._logs` -- a private module -- and the images install an
+        # unpinned range, so a new SDK release can move them. On 9 December that
+        # happened: the containers raised "cannot import name 'LoggingHandler' from
+        # 'opentelemetry.sdk._logs'" and the API, gateway, payments and backups
+        # services all crash-looped, taking the whole stack down for a feature nobody
+        # had asked to be load-bearing. Degrade loudly instead: an optional exporter
+        # must not be able to stop the service it observes.
+        logging.getLogger("opspilot").error(
+            "telemetry disabled: the OpenTelemetry SDK did not provide an expected "
+            "name (%s). The service continues without traces or log export.", exc)
+        return
 
     endpoint = os.getenv("OPSPILOT_OTLP_ENDPOINT", "http://otel-collector:4318").rstrip("/")
     resource = Resource.create({"service.name": service, "service.namespace": "opspilot"})

@@ -1,5 +1,41 @@
 # Verified results
 
+## Model-cache recovery and live-container embedding check — 11 December 2026
+
+A host disk cleanup on 10 December removed the ignored `.model-cache/` directory while `opspilot-opspilot-api-1` kept running. The 31 October handoff only noted that `/health` passed and that "model use may need a redownload"; nobody had exercised retrieval since. `/health` never calls `encode()`, so it could not have shown this either way.
+
+**Model use was confirmed broken on the live container**, not just theoretically at risk. `GET /api/knowledge/search?q=payment+errors&mode=vector` (and `hybrid`, `rerank`) against the running `opspilot-opspilot-api-1` (already up 3 days) returned `Internal Server Error`. Its container log showed the verbatim failure:
+
+```
+Ignored error while writing tree cache file /model-cache/models--Qdrant--bge-small-en-v1.5-onnx-Q/trees/aa8f8b060edb00e03bfdd08813a2949946c8ba55.json: [Errno 2] No such file or directory: '/model-cache/models--Qdrant--bge-small-en-v1.5-onnx-Q'
+...
+ValueError: Could not load model BAAI/bge-small-en-v1.5 from any source.
+```
+fastembed retried three times (3s, 9s, 27s backoff) before FastAPI returned the 500. In contrast, `GET .../search?mode=bm25` returned normal results and `/health` continued to report `{"status":"ok"}` throughout — the exact conflation the handoff warned against: a green health check and a working lexical path coexisted with a fully broken embedding path.
+
+**Root cause of the container-side failure**: `compose.yaml` bind-mounts host `./.model-cache` to `/model-cache`. The 10 December cleanup deleted the host directory while the mount was live. `docker exec opspilot-opspilot-api-1 ls -la /model-cache` showed a totally empty mountpoint, and `touch`ing a file inside the container's `/model-cache` failed with `No such file or directory` — the bind mount itself was left pointing at a now-gone directory, not merely an empty one. Writing a new file into the host's `.model-cache/` after recreating it did not appear inside the container either. This mount cannot heal itself; it needs the container recreated so Docker rebinds to the current host directory.
+
+**Restored on the host** (the project's own `uv` environment, used by `make test`/`make retrieval-eval`/`make eval`, not the container): `uv sync --extra analysis --extra database --extra embeddings --extra agent --extra mcp --extra bots --extra telemetry --group dev` (a bare `uv run` had created an empty venv missing `sqlalchemy` etc.), then a direct call to `opspilot.retrieval.encode()` and a full run of `eval/retrieval_eval.py`. fastembed recreated `.model-cache/` and downloaded, as an ordinary free dependency fetch:
+
+- `BAAI/bge-small-en-v1.5` (fastembed resolves this to the quantized ONNX repo `Qdrant/bge-small-en-v1.5-onnx-Q`) — 5 files, a few seconds.
+- `BAAI/bge-reranker-base` (ONNX, unquantized) — 5 files, ~19 seconds, dominated by a 1.0 GB `model.onnx` blob.
+
+Resulting `.model-cache/` size: **1.1 GiB**. Disk free on `/` went from 15 GiB to 13 GiB (model cache plus a 537 MB `.venv` from the extras sync), still well above the 8 GiB floor.
+
+**Proof it works (host path), real numbers**: `eval/retrieval_eval.py` against the already-seeded local `opspilot-postgres-1` (160 chunks: 80 runbook + 80 incident, already ingested — no reseed needed) reproduced the historical table exactly:
+
+| Ranking method | Recall@5 | MRR@5 |
+|---|---:|---:|
+| Okapi BM25 | 0.475 | 0.4208 |
+| BGE vector cosine | 0.500 | 0.4583 |
+| BM25 + vector RRF | 0.500 | 0.3838 |
+| RRF + BGE cross-encoder reranker | 0.675 | 0.5767 |
+| PostgreSQL `ts_rank` lexical | 0.050 | 0.0500 |
+
+These match the original 2026-10-11 benchmark's Recall@5 values to three decimal places, using freshly downloaded weights against the unchanged indexed corpus — direct evidence that the BGE embedding and reranker models, once present, drive the same retrieval behavior as before the cleanup. `uv run python -m pytest -q` passed **69, 2 skipped**, matching the 1 November count with no regression.
+
+**What remains broken.** The host-side restore does **not** reach the running `opspilot-opspilot-api-1` container, because of the stale bind mount described above. As of this check, that container's `/vector`, `/hybrid` and `/rerank` knowledge-search modes still return `Internal Server Error`; only `bm25` and `lexical` (which never call `encode()`) work through it. Per this task's constraints the running containers were not stopped, restarted or recreated. **Exact next step:** recreate (not just restart) `opspilot-opspilot-api-1` — e.g. `docker compose up -d --force-recreate opspilot-api` — so its bind mount re-resolves to the now-populated host `.model-cache/`; no further download is needed once that happens, since the weights already exist on the host at the path the mount expects. Until that recreation happens, any Markdown or operator note that treats the live demo's retrieval or agent-citation paths as currently functional end-to-end through the container is wrong; the host `uv run` path (tests, `make eval`, `make retrieval-eval`) is unaffected and verified above.
+
 ## Offline test entry-point check — 1 November 2026
 
 The previous `make test` target launched the `pytest` executable directly and failed during collection here because `tests/test_eval.py` could not import the repository's `eval` package. Running pytest through the environment's Python module entry point includes the project root and passed the unchanged suite. The Make target now uses `uv run python -m pytest -q`: **69 passed, 2 integration tests skipped**. Ruff passed and mypy found no issues in 24 source files. This is a test invocation fix, not a new incident, retrieval or LLM measurement. The original eight-case diagnostic and human-label boundary below are unchanged.
@@ -106,11 +142,11 @@ The Tempo read tool queried the local Tempo API and returned three traces with t
 
 The first five-scenario hosted evaluation produced no completed report after about 20 minutes and was interrupted. A subsequent one-scenario run with a 30-second request timeout failed both the agent and single-shot paths with `ReadTimeout`. A lower-thinking retry on 3.8 Flash returned HTTP 503 for both paths. Changing to stable 3.6 Flash yielded a successful single-shot response but the agent still met an HTTP 503. With one bounded retry on 503, a one-scenario 3.6 Flash run completed: the agent and single-shot paths each found the authored root cause and expected runbook, and each cited only available source IDs. The agent took 18.40 seconds with 2,909 input and 458 output tokens; single-shot took 3.26 seconds with 1,009 input and 222 output tokens.
 
-A final five-scenario 3.6 Flash sample completed three scenarios on each path; the last two received HTTP 429 rate limits. The sample contains five variants of one authored backup-failure scenario, so it does not represent the 40-scenario suite. On the three completed cases, each path found the expected root cause and runbook in both actionable cases and produced valid source IDs; neither abstained on the one false alarm. The evaluation harness now excludes transport-failed cases from model-quality averages and reports completed and failed counts separately. The full 40-scenario Gemini comparison has not been run. The limited reports remain in the local `/private/tmp` workspace and contain no key. The full hosted comparison and semantic citation precision remain unmeasured.
+A final five-scenario 3.6 Flash sample completed three scenarios on each path; the last two received HTTP 429 rate limits. The sample contains five variants of one authored backup-failure scenario, so it does not represent the 40-scenario suite. On the three completed cases, each path found the expected root cause and runbook in both actionable cases and produced valid source IDs; neither abstained on the one false alarm. The evaluation harness now excludes transport-failed cases from model-quality averages and reports completed and failed counts separately. The full 40-scenario Gemini comparison has not been run. Safe reports and raw rows are in `/private/tmp/opspilot-gemini-*.json`; these files contain no key. The full hosted comparison and semantic citation precision remain unmeasured.
 
-A later end-to-end synthetic payment fault reached Alertmanager and the persisted LangGraph triage with the local deterministic backend. Its saved payment context had 47 pre-alert samples, one observed incident sample and one anomaly flag; Tempo returned three trace summaries. A separate gateway error-rate alert had 53 pre-alert samples, two incident samples and two flags, again with three traces. These are two related alerts from one controlled fault and verify live context delivery, not detector accuracy.
+A later end-to-end synthetic payment fault reached Alertmanager and the persisted LangGraph triage with the local deterministic backend. Its saved payment context had 47 pre-alert samples, one observed incident sample and one anomaly flag; Tempo returned three trace summaries. A separate gateway error-rate alert had 53 pre-alert samples, two incident samples and two flags, again with three traces. These are two related alerts from one controlled fault and verify live context delivery, not detector accuracy. The API was then restored to the user's opt-in Gemini 3.6 configuration.
 
-The blinded packet still has no human labels. No human semantic citation precision is reported.
+Two independent GPT-6.1 Sol instances reviewed the same 30-item blinded citation packet as **AI pre-reviewers**. Each labeled one pair `supports_claim`, 27 `unsupported` and two `ambiguous`; they agreed on all 30 labels. The [side-by-side comparison](eval/citation_review/ai_review/comparison.csv), [separate label files](eval/citation_review/ai_review/README.md), and notes are available for owner inspection. Because these are two instances of the same model, agreement can reflect correlated mistakes. The original human label files remain blank and no human semantic citation precision is reported.
 
 ## 31 October prompt-context checkpoint and limited Ollama diagnostic
 
@@ -141,5 +177,5 @@ The official MCP Python SDK's in-memory client discovered exactly six read-only 
 
 - Ruff passed for `src`, `scripts`, `eval`, and `tests`; mypy reported no issues in 21 source files; unit/API tests passed **39**, with **2** integration tests skipped when Compose was down. With the local Compose stack running, both integration test files passed.
 - `helm lint charts/opspilot` passed and `helm template` rendered the chart. A local kind v0.33.0 cluster deployed the API, gateway, payments, backups, and PostgreSQL; all five pods reached `1/1 Ready`, and `make kind-smoke` passed. The API restarted three times while PostgreSQL initialized, then stayed ready. The temporary cluster was removed after verification.
-- `.github/workflows/ci.yml` runs on the public GitHub repository. Its `python`, `integration` and `kind` jobs passed on every run from 16 to 22 October 2026, through the 22 October push to `main`. The public copy also points the runner's FastEmbed cache at a writable directory. This is a dated CI record; the current branch's checks still need to run after publication. GHCR publication is gated on a manual workflow dispatch with `publish=true`; that job was skipped and no image was pushed.
+- `.github/workflows/ci.yml` runs on the public GitHub repository. Its `python`, `integration` and `kind` jobs passed on every run from 16 to 22 October 2026 (pushes and pull requests, latest the push to `main` on 22 October). The public copy also points the runner's FastEmbed cache at a writable directory. GHCR publication is gated on a manual workflow dispatch with `publish=true`; that job was skipped and no image was pushed.
 - The Helm chart is a core application smoke deployment. The full Prometheus, Alertmanager, Grafana, Loki, Tempo, and OTel Collector path was verified in Compose, not in kind.

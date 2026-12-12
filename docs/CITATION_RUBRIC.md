@@ -2,6 +2,8 @@
 
 This rubric is for **human labellers**. It decides whether one cited source supports one claim written by the OpsPilot model. A model or script must not fill in these labels. Citation-ID validity, meaning the ID exists in the agent's context, is not evidence of support.
 
+Two GPT-6.1 Sol agents later produced separate **AI pre-review** files under `eval/citation_review/ai_review/` for the owner to inspect. Those files do not fill `labels_A.csv` or `labels_B.csv`, do not count as human labels, and must not be used to report human semantic citation precision.
+
 ## What you are judging
 
 Each packet item shows two things:
