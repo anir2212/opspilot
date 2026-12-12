@@ -44,6 +44,12 @@ packages = ["src/opspilot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The repository root must be importable: tests/test_eval.py imports the local
+# `eval` package. `python -m pytest` puts the working directory on sys.path and so
+# worked, but a bare `pytest` does not, and failed at collection with
+# "No module named 'eval'" -- which reads like a broken project rather than a
+# wrong invocation. Both forms now work.
+pythonpath = ["."]
 markers = ["integration: requires the local Docker Compose stack"]
 
 [tool.ruff]
