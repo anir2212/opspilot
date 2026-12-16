@@ -41,8 +41,9 @@ def configure_telemetry(app, service: str) -> None:
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
     except ImportError as exc:
         # Telemetry is opt-in demo observability, but these names live under
-        # `opentelemetry.sdk._logs` -- a private module -- and the images install an
-        # unpinned range, so a new SDK release can move them. On 9 December that
+        # `opentelemetry.sdk._logs` -- a private module. Image runtime dependencies
+        # are now locked and checked at build time, but a future lock update can move
+        # them. On 9 December an unpinned image build
         # happened: the containers raised "cannot import name 'LoggingHandler' from
         # 'opentelemetry.sdk._logs'" and the API, gateway, payments and backups
         # services all crash-looped, taking the whole stack down for a feature nobody

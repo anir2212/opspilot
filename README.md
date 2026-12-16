@@ -28,6 +28,8 @@ The graph saves complete investigation context, then sends a bounded view of rec
 
 You need Docker Desktop, Python 3.12, uv; Node.js for the web console.
 
+The API and lightweight images install hashed runtime dependency sets from `image-api.lock.txt` and `image-lite.lock.txt`, exported from `uv.lock`. Each build then installs the project without resolving those dependencies again, checks the installation with `pip check`, and imports the OTel logger names that failed in an earlier unpinned image. After changing `uv.lock`, regenerate the API export with `uv export --locked --no-dev --no-emit-project --no-header --no-annotate --extra analysis --extra database --extra embeddings --extra agent --extra bots --extra telemetry --format requirements.txt > image-api.lock.txt`; use only `--extra telemetry` for `image-lite.lock.txt`. The base `python:3.12-slim` tag and isolated Python build backend remain moving inputs.
+
 ```sh
 make install
 make up
