@@ -59,7 +59,8 @@ def correlate(
             }
         )
     ranked.sort(
-        key=lambda row: (row["first_onset"], -row["downstream_services"], -row["evidence_count"])
+        key=lambda row: (datetime.fromisoformat(row["first_onset"]),
+                         -row["downstream_services"], -row["evidence_count"])
     )
     return {
         "anchor": anchor.event_id,

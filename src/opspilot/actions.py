@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
 from opspilot.mocks import get_session
@@ -38,6 +38,22 @@ def require_approval_token(token: str | None) -> None:
         raise HTTPException(403, "Approval token is invalid")
 
 
+def claim(session: Session, row: PendingAction, status: str, approver: str) -> None:
+    """Move one pending action to its decision; only one concurrent caller can succeed.
+
+    The conditional update holds the row until commit, and a rollback releases it unchanged.
+    """
+    claimed: CursorResult = session.execute(  # type: ignore[assignment]
+        update(PendingAction)
+        .where(PendingAction.id == row.id, PendingAction.status == "pending")
+        .values(status=status, decided_at=datetime.now(UTC), decided_by=approver[:80])
+    )
+    if claimed.rowcount != 1:
+        session.rollback()
+        session.refresh(row)
+        raise HTTPException(409, f"Action is {row.status}")
+
+
 @router.get("/api/pending-actions")
 def list_pending(status: str = "pending", session: Session = Depends(get_session)):
     rows = session.scalars(
@@ -59,10 +75,11 @@ def approve(
     row = session.get(PendingAction, action_id)
     if row is None:
         raise HTTPException(404, "Action not found")
-    if row.status != "pending":
-        raise HTTPException(409, f"Action is {row.status}")
+    claim(session, row, "approved", approver)
     if row.kind == "ticket_update":
-        incident = session.get(Incident, row.target)
+        incident = session.get(
+            Incident, row.target, with_for_update=True, populate_existing=True
+        )
         if incident is None:
             raise HTTPException(404, "Target incident not found")
         note = str(row.payload["text"])
@@ -93,10 +110,8 @@ def approve(
                 close_notes="",
             )
         )
-    row.status = "approved"
-    row.decided_at = datetime.now(UTC)
-    row.decided_by = approver[:80]
     session.commit()
+    session.refresh(row)
     return {"action": action_dict(row)}
 
 
@@ -111,10 +126,7 @@ def reject(
     row = session.get(PendingAction, action_id)
     if row is None:
         raise HTTPException(404, "Action not found")
-    if row.status != "pending":
-        raise HTTPException(409, f"Action is {row.status}")
-    row.status = "rejected"
-    row.decided_at = datetime.now(UTC)
-    row.decided_by = approver[:80]
+    claim(session, row, "rejected", approver)
     session.commit()
+    session.refresh(row)
     return {"action": action_dict(row)}

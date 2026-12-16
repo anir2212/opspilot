@@ -176,7 +176,8 @@ def record_signoff(
     token: str | None = Header(default=None, alias="X-Approval-Token"),
 ) -> dict:
     require_approval_token(token)
-    row = session.get(ChangeReview, change_id)
+    # Lock and reread: the sign-offs are one JSON value, so a stale copy would drop one.
+    row = session.get(ChangeReview, change_id, with_for_update=True, populate_existing=True)
     if row is None:
         raise HTTPException(404, "Review not found")
     request = DeploymentRequest.model_validate(row.request)
