@@ -8,6 +8,8 @@ The complete evidence remains in graph state, while the model prompt receives a 
 
 ## Writes and approval
 
+Since 17 December 2026 one pending action can be decided only once even when two approvals race, and two concurrent sign-offs on one change review are both kept. This is database row locking, not reviewer identity: the shared token and free-text names are unchanged.
+
 Every ticket update or change request is first stored as a `PendingAction`. A separate API request with `X-Approval-Token` applies or rejects it. With no `OPSPILOT_APPROVAL_TOKEN`, approval returns HTTP 503. An already decided action returns HTTP 409, avoiding duplicate application. This shared local token is a demo control: real deployment needs authenticated identities, role-based access, audit records, CSRF protection where browser credentials apply, and enterprise change-system authorization.
 
 Change review `APPROVE` is **advice about policy evidence**, never a deployment command or a human authorization. The freeze calendar is a local fixture file. If missing, the review returns `NEEDS INFO`; a frozen window, open SEV1/2 incident, failed deploy, or invalid window returns `REJECT`. Recording a sign-off uses the same local approval token. Production would require a signer to authenticate in the role claimed and a trusted calendar API.

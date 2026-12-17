@@ -198,6 +198,7 @@ def create_app(*, init_storage: bool = False) -> FastAPI:
                     row.ends_at = alert.endsAt
                     row.last_received_at = datetime.now(UTC)
                     row.delivery_count += 1
+                    session.flush()  # a repeat later in this notification must find the row
                 session.commit()
         graph = getattr(request.app.state, "graph", None)
         if graph is not None:
@@ -272,7 +273,12 @@ def create_app(*, init_storage: bool = False) -> FastAPI:
                     "title": f"{row.policy} on {row.client}: {row.status}",
                     "source_id": f"backup:{row.id}",
                 } for row in jobs)
-            events.sort(key=lambda event: event["at"])
+            # Offsets differ by source, so compare instants; a stored naive time is UTC.
+            def instant(event: dict) -> datetime:
+                at = datetime.fromisoformat(event["at"])
+                return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+            events.sort(key=instant)
             return {"fingerprint": fingerprint, "events": events}
 
     @app.get("/api/knowledge/search")
