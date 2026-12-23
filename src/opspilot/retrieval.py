@@ -232,6 +232,9 @@ def _reranker():
     )
 
 
+SEARCH_MODES = ("lexical", "bm25", "vector", "hybrid", "rerank")
+
+
 def search(
     session: Session,
     query: str,
@@ -239,26 +242,21 @@ def search(
     limit: int = 5,
     source_type: str | None = None,
 ) -> list[dict]:
-    lexical = (
-        bm25_search(session, query, source_type=source_type)
-        if mode != "lexical"
-        else lexical_search(session, query, source_type=source_type)
-    )
-    dense = (
-        vector_search(session, query, source_type=source_type)
-        if mode not in {"lexical", "bm25"}
-        else []
-    )
-    if mode == "lexical":
-        ranked = lexical
-    elif mode == "bm25":
-        ranked = lexical
-    elif mode == "vector":
-        ranked = dense
-    elif mode in {"hybrid", "rerank"}:
-        ranked = reciprocal_rank_fusion(lexical, dense)
-    else:
+    # Reject an unknown mode before touching the database or loading an embedding model,
+    # and run only the searches the chosen mode uses.
+    if mode not in SEARCH_MODES:
         raise ValueError(f"Unknown retrieval mode: {mode}")
+    if mode == "lexical":
+        ranked = lexical_search(session, query, source_type=source_type)
+    elif mode == "bm25":
+        ranked = bm25_search(session, query, source_type=source_type)
+    elif mode == "vector":
+        ranked = vector_search(session, query, source_type=source_type)
+    else:
+        ranked = reciprocal_rank_fusion(
+            bm25_search(session, query, source_type=source_type),
+            vector_search(session, query, source_type=source_type),
+        )
     if mode == "rerank" and ranked:
         documents = [row.heading + ". " + row.body for row in ranked]
         scores = list(_reranker().rerank(query, documents))
